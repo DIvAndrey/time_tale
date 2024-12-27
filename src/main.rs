@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::mem::swap;
 use image::imageops::{crop_imm, resize, FilterType, rotate90};
-use image::{EncodableLayout, GenericImage, Rgba, RgbaImage};
+use image::{EncodableLayout, Rgba, RgbaImage};
 use macroquad::color_u8;
 use macroquad::input::{is_key_down, is_key_pressed, KeyCode};
 use macroquad::prelude::{draw_texture_ex, get_fps, is_mouse_button_released, mouse_position, next_frame, screen_height, vec2, DrawTextureParams, MouseButton, Texture2D, WHITE, get_frame_time, Color};
@@ -10,20 +10,19 @@ use macroquad::shapes::draw_rectangle;
 use macroquad::time::get_time;
 use macroquad::window::screen_width;
 use rfd::FileDialog;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
+use argh::FromArgs;
 
 const X_IMAGES_CNT: usize = 5;
 const Y_IMAGES_CNT: usize = 3;
-const WIDTH: u32 = 4961 / 1;
-const HEIGHT: u32 = 3508 / 1;
+const WIDTH: u32 = 4961 / 2;
+const HEIGHT: u32 = 3508 / 2;
 const CELL_WIDTH: f32 = WIDTH as f32 / X_IMAGES_CNT as f32;
 const CELL_HEIGHT: f32 = HEIGHT as f32 / Y_IMAGES_CNT as f32;
 const IMAGE_FILE_EXTENSIONS: [&str; 19] = [
     "png", "jpg", "jpeg", "gif", "tif", "tiff", "tga", "dds", "bmp",
     "ico", "hdr", "exr", "pbm", "pam", "ppm", "pgm", "ff", "farbfeld", "qoi",
 ];
-const IMAGES_PATH: &str = r"D:\Календари\календарь 2024\12. декабрь";
-const SAVE_PATH: &str = r"D:\Календари\календарь 2024\";
 
 #[derive(Clone, Copy, Default)]
 struct Rect {
@@ -146,7 +145,7 @@ fn merge_cells(selected_cell_i_option: &mut Option<usize>, image_cells: &mut Vec
     let Some((mut cell2_i, _)) = image_cells
         .iter()
         .enumerate()
-        .filter(|&(i, cell)| contains(get_cell_rect(cell), x, y))
+        .filter(|&(_, cell)| contains(get_cell_rect(cell), x, y))
         .next() else {
         return
     };
@@ -208,10 +207,10 @@ fn process_image_transformation(data: &mut ImageData) {
     }
 }
 
-fn load_image_cells() -> Vec<ImageCell> {
+fn load_image_cells(args: &CliArgs) -> Vec<ImageCell> {
     let project_path = FileDialog::new()
         .add_filter("postcard", &["postcard"])
-        .set_directory(SAVE_PATH)
+        .set_directory(&args.save_path)
         .pick_file();
     if let Some(path) = &project_path {
         let mut buf = vec![];
@@ -274,9 +273,23 @@ fn update_main_image(main_image: &mut RgbaImage, base_image: &RgbaImage, image_c
     }
 }
 
+#[derive(FromArgs)]
+/// A program for composing calendars out of photos
+struct CliArgs {
+    /// folder with images for the calendar
+    #[argh(positional)]
+    images_path: String,
+
+    /// default save folder
+    #[argh(positional)]
+    save_path: String,
+}
+
 #[macroquad::main("TimeTale")]
 async fn main() {
-    let mut image_cells = load_image_cells();
+    let args: CliArgs = argh::from_env();
+
+    let mut image_cells = load_image_cells(&args);
     let mut main_image = RgbaImage::new(WIDTH, HEIGHT);
     for i in 0..X_IMAGES_CNT {
         for j in 0..Y_IMAGES_CNT {
@@ -295,8 +308,12 @@ async fn main() {
     let base_image = main_image.clone();
     let mut selected_cell_i = None;
     let mut last_image_picking_time = -100.0;
+    let mut last_fps_output_time = get_time();
     loop {
-        println!("{}", get_fps());
+        if get_time() - last_fps_output_time > 0.5 {
+            println!("FPS: {}", get_fps());
+            last_fps_output_time = get_time();
+        }
         if is_mouse_button_released(MouseButton::Left)
             && is_key_down(KeyCode::LeftShift)
             && get_time() - last_image_picking_time > get_frame_time() as f64 + 0.2
@@ -335,10 +352,10 @@ async fn main() {
                 }
                 let image_path = FileDialog::new()
                     .add_filter("image", &IMAGE_FILE_EXTENSIONS)
-                    .set_directory(IMAGES_PATH)
+                    .set_directory(&args.images_path)
                     .pick_file();
                 if let Some(path) = &image_path {
-                    let mut image = image::open(path).unwrap().to_rgba8();
+                    let image = image::open(path).unwrap().to_rgba8();
                     cell.image_data = Some(ImageData {
                         image_path: path.to_str().unwrap().to_string(),
                         resized_image: image.clone(),
@@ -358,7 +375,7 @@ async fn main() {
         }
         if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::S) {
             if let Some(path) = FileDialog::new()
-                .set_directory(SAVE_PATH)
+                .set_directory(&args.save_path)
                 .add_filter("image", &IMAGE_FILE_EXTENSIONS)
                 .save_file() {
                 update_main_image(&mut main_image, &base_image, &mut image_cells, selected_cell_i, FilterType::Lanczos3);
