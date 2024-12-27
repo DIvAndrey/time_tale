@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::mem::swap;
 use image::imageops::{crop_imm, resize, FilterType, rotate90};
-use image::{EncodableLayout, ImageBuffer, Rgba, RgbaImage};
+use image::{EncodableLayout, Rgba, RgbaImage};
 use macroquad::color_u8;
 use macroquad::input::{is_key_down, is_key_pressed, KeyCode};
 use macroquad::prelude::{draw_texture_ex, get_fps, is_mouse_button_released, mouse_position, next_frame, screen_height, vec2, DrawTextureParams, MouseButton, Texture2D, WHITE, get_frame_time, Color};
@@ -167,15 +167,15 @@ fn merge_cells(selected_cell_i_option: &mut Option<usize>, image_cells: &mut Vec
     image_cells.push(new_cell);
 }
 
-fn split_cell(selected_cell_i_option: &mut Option<usize>, image_cells: &mut Vec<ImageCell>) {
-    let Some(selected_cell_i) = *selected_cell_i_option else {
+fn split_cell(state: &mut ProgramState) {
+    let Some(selected_cell_i) = state.selected_cell_i else {
         return;
     };
-    *selected_cell_i_option = None;
-    let cell = image_cells.remove(selected_cell_i);
+    state.selected_cell_i = None;
+    let cell = state.image_cells.remove(selected_cell_i);
     for i in cell.i1..cell.i2 {
         for j in cell.j1..cell.j2 {
-            image_cells.push(ImageCell {
+            state.image_cells.push(ImageCell {
                 i1: i,
                 j1: j,
                 i2: i + 1,
@@ -186,7 +186,11 @@ fn split_cell(selected_cell_i_option: &mut Option<usize>, image_cells: &mut Vec<
     }
 }
 
-fn process_image_transformation(data: &mut ImageData) {
+fn try_process_image_transformation(state: &mut ProgramState) -> bool {
+    let selection = state.selected_cell_i.unwrap();
+    let Some(data) = &mut state.image_cells[selection].image_data else {
+        return false;
+    };
     if is_key_pressed(KeyCode::Left) {
         data.offset_coeff_x -= 0.05;
     } else if is_key_pressed(KeyCode::Right) {
@@ -204,7 +208,10 @@ fn process_image_transformation(data: &mut ImageData) {
         data.rotations_90 = (data.rotations_90 + 1) % 4;
         data.image = rotate90(&data.image);
         data.resized_image = data.image.clone();
+    } else {
+        return false;
     }
+    true
 }
 
 fn load_image_cells(args: &CliArgs) -> Vec<ImageCell> {
@@ -243,9 +250,9 @@ fn load_image_cells(args: &CliArgs) -> Vec<ImageCell> {
     }
 }
 
-fn update_main_image(main_image: &mut RgbaImage, base_image: &RgbaImage, image_cells: &mut Vec<ImageCell>, selected_cell_i: Option<usize>, filter_type: FilterType) {
-    *main_image = base_image.clone();
-    for (cell_i, cell) in image_cells.iter_mut().enumerate() {
+fn update_main_image(state: &mut ProgramState, filter_type: FilterType) {
+    state.main_image = state.base_image.clone();
+    for (cell_i, cell) in state.image_cells.iter_mut().enumerate() {
         let cell_rect = get_cell_rect(cell);
         let image_rect = get_image_rect(cell);
         let Some(image_data) = &mut cell.image_data else {
@@ -263,13 +270,98 @@ fn update_main_image(main_image: &mut RgbaImage, base_image: &RgbaImage, image_c
             visible_rect.width.max(0) as u32,
             visible_rect.height.max(0) as u32,
         ).to_image();
-        if selected_cell_i == Some(cell_i) && filter_type == FilterType::Nearest {
+        if state.selected_cell_i == Some(cell_i) && filter_type == FilterType::Nearest {
             image_part = image::imageops::brighten(&image_part, 10);
         }
         let x1 = image_rect.x.max(cell_rect.x);
         let y1 = image_rect.y.max(cell_rect.y);
 
-        image::imageops::replace(main_image, &image_part, x1 as i64, y1 as i64);
+        image::imageops::replace(&mut state.main_image, &image_part, x1 as i64, y1 as i64);
+    }
+}
+
+fn not_picking_image(state: &mut ProgramState) -> bool {
+    get_time() - state.last_image_picking_time > get_frame_time() as f64 + 0.2
+}
+
+fn is_image_selected(state: &mut ProgramState) -> bool {
+    state.selected_cell_i.is_some() && not_picking_image(state)
+}
+
+fn activate_save_menu(state: &mut ProgramState) {
+    if let Some(path) = FileDialog::new()
+        .set_directory(&state.cli_args.save_path)
+        .add_filter("image", &IMAGE_FILE_EXTENSIONS)
+        .save_file() {
+        update_main_image(state, FilterType::Lanczos3);
+        state.main_image.save(&path).unwrap();
+        let postcard_path = path.with_extension("postcard");
+        let serialized = postcard::to_allocvec(&state.image_cells).unwrap();
+        File::create(postcard_path).unwrap().write_all(&serialized).unwrap();
+    }
+}
+
+fn activate_image_selection_menu(state: &mut ProgramState) {
+    let (x, y) = mouse_position();
+    let x = (x * HEIGHT as f32 / screen_height()) as i32;
+    let y = (y * HEIGHT as f32 / screen_height()) as i32;
+    for cell in &mut state.image_cells {
+        let cell_rect = get_cell_rect(cell);
+        if !contains(cell_rect, x, y) {
+            continue;
+        }
+        let image_path = FileDialog::new()
+            .add_filter("image", &IMAGE_FILE_EXTENSIONS)
+            .set_directory(&state.cli_args.images_path)
+            .pick_file();
+        if let Some(path) = &image_path {
+            let image = image::open(path).unwrap().to_rgba8();
+            cell.image_data = Some(ImageData {
+                image_path: path.to_str().unwrap().to_string(),
+                resized_image: image.clone(),
+                image,
+                scale_coeff: 1.0,
+                offset_coeff_x: 0.0,
+                offset_coeff_y: 0.0,
+                rotations_90: 0,
+            });
+        }
+        state.last_image_picking_time = get_time();
+    }
+}
+
+fn select_image(state: &mut ProgramState) {
+    let (x, y) = mouse_position();
+        let x = (x * HEIGHT as f32 / screen_height()) as i32;
+        let y = (y * HEIGHT as f32 / screen_height()) as i32;
+        for (cell_i, cell) in state.image_cells.iter().enumerate() {
+            let cell_rect = get_cell_rect(cell);
+            if !contains(cell_rect, x, y) {
+                continue;
+            }
+            if state.selected_cell_i == Some(cell_i) {
+                state.selected_cell_i = None;
+            } else {
+                state.selected_cell_i = Some(cell_i);
+            }
+        }
+}
+
+fn process_action(state: &mut ProgramState) {
+    if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::S) {
+        activate_save_menu(state);
+    } else if is_mouse_button_released(MouseButton::Right) {
+        activate_image_selection_menu(state);
+    } else if is_image_selected(state) {
+        if is_key_down(KeyCode::LeftShift) && is_mouse_button_released(MouseButton::Left) {
+            merge_cells(&mut state.selected_cell_i, &mut state.image_cells);
+        } else if is_key_pressed(KeyCode::S) {
+            split_cell(state);
+        } else if is_mouse_button_released(MouseButton::Left) {
+            select_image(state);
+        } else {
+            try_process_image_transformation(state);
+        }
     }
 }
 
@@ -329,79 +421,9 @@ async fn main() {
             println!("FPS: {}", get_fps());
             state.last_fps_output_time = get_time();
         }
-        if is_mouse_button_released(MouseButton::Left)
-            && is_key_down(KeyCode::LeftShift)
-            && get_time() - state.last_image_picking_time > get_frame_time() as f64 + 0.2
-            && state.selected_cell_i.is_some()
-        {
-            merge_cells(&mut state.selected_cell_i, &mut state.image_cells);
-        } else if is_key_pressed(KeyCode::S)
-            && !is_key_down(KeyCode::LeftControl)
-            && get_time() - state.last_image_picking_time > get_frame_time() as f64 + 0.2
-            && state.selected_cell_i.is_some()
-        {
-            split_cell(&mut state.selected_cell_i, &mut state.image_cells);
-        } else if is_mouse_button_released(MouseButton::Left) && get_time() - state.last_image_picking_time > get_frame_time() as f64 + 0.2 {
-            let (x, y) = mouse_position();
-            let x = (x * HEIGHT as f32 / screen_height()) as i32;
-            let y = (y * HEIGHT as f32 / screen_height()) as i32;
-            for (cell_i, cell) in state.image_cells.iter().enumerate() {
-                let cell_rect = get_cell_rect(cell);
-                if !contains(cell_rect, x, y) {
-                    continue;
-                }
-                if state.selected_cell_i == Some(cell_i) {
-                    state.selected_cell_i = None;
-                } else {
-                    state.selected_cell_i = Some(cell_i);
-                }
-            }
-        } else if is_mouse_button_released(MouseButton::Right) {
-            let (x, y) = mouse_position();
-            let x = (x * HEIGHT as f32 / screen_height()) as i32;
-            let y = (y * HEIGHT as f32 / screen_height()) as i32;
-            for cell in &mut state.image_cells {
-                let cell_rect = get_cell_rect(cell);
-                if !contains(cell_rect, x, y) {
-                    continue;
-                }
-                let image_path = FileDialog::new()
-                    .add_filter("image", &IMAGE_FILE_EXTENSIONS)
-                    .set_directory(&state.cli_args.images_path)
-                    .pick_file();
-                if let Some(path) = &image_path {
-                    let image = image::open(path).unwrap().to_rgba8();
-                    cell.image_data = Some(ImageData {
-                        image_path: path.to_str().unwrap().to_string(),
-                        resized_image: image.clone(),
-                        image,
-                        scale_coeff: 1.0,
-                        offset_coeff_x: 0.0,
-                        offset_coeff_y: 0.0,
-                        rotations_90: 0,
-                    });
-                }
-                state.last_image_picking_time = get_time();
-            }
-        } else if let Some(selected_i) = state.selected_cell_i {
-            if let Some(data) = &mut state.image_cells[selected_i].image_data {
-                process_image_transformation(data);
-            }
-        }
-        if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::S) {
-            if let Some(path) = FileDialog::new()
-                .set_directory(&state.cli_args.save_path)
-                .add_filter("image", &IMAGE_FILE_EXTENSIONS)
-                .save_file() {
-                update_main_image(&mut state.main_image, &state.base_image, &mut state.image_cells, state.selected_cell_i, FilterType::Lanczos3);
-                state.main_image.save(&path).unwrap();
-                let postcard_path = path.with_extension("postcard");
-                let serialized = postcard::to_allocvec(&state.image_cells).unwrap();
-                File::create(postcard_path).unwrap().write_all(&serialized).unwrap();
-            }
-        }
-
-        update_main_image(&mut state.main_image, &state.base_image, &mut state.image_cells, state.selected_cell_i, FilterType::Nearest);
+        
+        process_action(&mut state);
+        update_main_image(&mut state, FilterType::Nearest);
 
         let texture = Texture2D::from_rgba8(
             state.main_image.width() as u16,
