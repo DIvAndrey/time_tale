@@ -210,12 +210,6 @@ fn try_process_image_transformation(state: &mut ProgramState) -> bool {
         data.rotations_90 = (data.rotations_90 + 1) % 4;
         data.image = rotate90(&data.image);
         data.resized_image = data.image.clone();
-    } else if is_key_pressed(KeyCode::F) {
-        data.scale_coeff = -data.scale_coeff;
-        data.rotations_90 = (data.rotations_90 + 2) % 4;
-        data.image = rotate90(&data.image);
-        data.image = rotate90(&data.image);
-        data.resized_image = data.image.clone();
     } else {
         return false;
     }
@@ -360,7 +354,7 @@ fn process_action(state: &mut ProgramState) {
         activate_save_menu(state);
     } else if is_mouse_button_released(MouseButton::Right) {
         activate_image_selection_menu(state);
-    } else if not_picking_image(state) && is_mouse_button_released(MouseButton::Left) {
+    } else if not_picking_image(state) && !is_key_down(KeyCode::LeftShift) && is_mouse_button_released(MouseButton::Left) {
         select_image(state);
     } else if is_image_selected(state) {
         if is_key_down(KeyCode::LeftShift) && is_mouse_button_released(MouseButton::Left) {
