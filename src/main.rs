@@ -351,6 +351,7 @@ fn select_image(state: &mut ProgramState) {
 
 fn process_action(state: &mut ProgramState) {
     if is_key_down(KeyCode::LeftControl) && is_key_pressed(KeyCode::S) {
+        state.selected_cell_i = None;
         activate_save_menu(state);
     } else if is_mouse_button_released(MouseButton::Right) {
         activate_image_selection_menu(state);
