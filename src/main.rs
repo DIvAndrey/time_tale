@@ -134,29 +134,29 @@ fn are_adjacent(cell1: &ImageCell, cell2: &ImageCell) -> bool {
         (cell1.j1 == cell2.j2 || cell1.j2 == cell2.j1) && cell1.i1 == cell2.i1
 }
 
-fn merge_cells(selected_cell_i_option: &mut Option<usize>, image_cells: &mut Vec<ImageCell>) {
-    let Some(mut selected_cell_i) = *selected_cell_i_option else {
+fn merge_cells(state: &mut ProgramState) {
+    let Some(mut selected_cell_i) = state.selected_cell_i else {
         return;
     };
-    *selected_cell_i_option = None;
+    state.selected_cell_i = None;
     let (x, y) = mouse_position();
     let x = (x * HEIGHT as f32 / screen_height()) as i32;
     let y = (y * HEIGHT as f32 / screen_height()) as i32;
-    let Some((mut cell2_i, _)) = image_cells
+    let Some((mut cell2_i, _)) = state.image_cells
         .iter()
         .enumerate()
         .filter(|&(_, cell)| contains(get_cell_rect(cell), x, y))
         .next() else {
         return
     };
-    if !are_adjacent(&image_cells[selected_cell_i], &image_cells[cell2_i]) {
+    if !are_adjacent(&state.image_cells[selected_cell_i], &state.image_cells[cell2_i]) {
         return;
     }
     if cell2_i < selected_cell_i {
         swap(&mut cell2_i, &mut selected_cell_i);
     }
-    let cell2 = image_cells.remove(cell2_i);
-    let cell1 = image_cells.remove(selected_cell_i);
+    let cell2 = state.image_cells.remove(cell2_i);
+    let cell1 = state.image_cells.remove(selected_cell_i);
     let new_cell = ImageCell {
         i1: cell1.i1.min(cell2.i1),
         i2: cell1.i2.max(cell2.i2),
@@ -164,7 +164,7 @@ fn merge_cells(selected_cell_i_option: &mut Option<usize>, image_cells: &mut Vec
         j2: cell1.j2.max(cell2.j2),
         image_data: cell1.image_data.or(cell2.image_data),
     };
-    image_cells.push(new_cell);
+    state.image_cells.push(new_cell);
 }
 
 fn split_cell(state: &mut ProgramState) {
@@ -200,12 +200,20 @@ fn try_process_image_transformation(state: &mut ProgramState) -> bool {
     } else if is_key_pressed(KeyCode::Down) {
         data.offset_coeff_y += 0.05;
     } else if is_key_pressed(KeyCode::I) {
-        data.scale_coeff *= 1.1_f32.sqrt();
+        data.scale_coeff *= 1.05_f32.sqrt();
     } else if is_key_pressed(KeyCode::K) {
-        data.scale_coeff /= 1.1_f32.sqrt();
-        data.scale_coeff = data.scale_coeff.max(0.1);
+        data.scale_coeff /= 1.05_f32.sqrt();
+        if data.scale_coeff.abs() < 0.1 {
+            data.scale_coeff = 0.1_f32.copysign(data.scale_coeff);
+        }
     } else if is_key_pressed(KeyCode::R) {
         data.rotations_90 = (data.rotations_90 + 1) % 4;
+        data.image = rotate90(&data.image);
+        data.resized_image = data.image.clone();
+    } else if is_key_pressed(KeyCode::F) {
+        data.scale_coeff = -data.scale_coeff;
+        data.rotations_90 = (data.rotations_90 + 2) % 4;
+        data.image = rotate90(&data.image);
         data.image = rotate90(&data.image);
         data.resized_image = data.image.clone();
     } else {
@@ -352,13 +360,13 @@ fn process_action(state: &mut ProgramState) {
         activate_save_menu(state);
     } else if is_mouse_button_released(MouseButton::Right) {
         activate_image_selection_menu(state);
+    } else if not_picking_image(state) && is_mouse_button_released(MouseButton::Left) {
+        select_image(state);
     } else if is_image_selected(state) {
         if is_key_down(KeyCode::LeftShift) && is_mouse_button_released(MouseButton::Left) {
-            merge_cells(&mut state.selected_cell_i, &mut state.image_cells);
+            merge_cells(state);
         } else if is_key_pressed(KeyCode::S) {
             split_cell(state);
-        } else if is_mouse_button_released(MouseButton::Left) {
-            select_image(state);
         } else {
             try_process_image_transformation(state);
         }
