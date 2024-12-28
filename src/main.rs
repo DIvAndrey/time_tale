@@ -1,17 +1,20 @@
-use std::fs::File;
-use std::io::{Read, Write};
-use std::mem::swap;
-use image::imageops::{crop_imm, resize, FilterType, rotate90};
+use argh::FromArgs;
+use image::imageops::{crop_imm, resize, rotate90, FilterType};
 use image::{EncodableLayout, Rgba, RgbaImage};
 use macroquad::color_u8;
 use macroquad::input::{is_key_down, is_key_pressed, KeyCode};
-use macroquad::prelude::{draw_texture_ex, get_fps, is_mouse_button_released, mouse_position, next_frame, screen_height, vec2, DrawTextureParams, MouseButton, Texture2D, WHITE, get_frame_time, Color};
+use macroquad::prelude::{
+    draw_texture_ex, get_fps, get_frame_time, is_mouse_button_released, mouse_position, next_frame, screen_height,
+    vec2, Color, DrawTextureParams, MouseButton, Texture2D, WHITE,
+};
 use macroquad::shapes::draw_rectangle;
 use macroquad::time::get_time;
 use macroquad::window::screen_width;
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
-use argh::FromArgs;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::mem::swap;
 
 const X_IMAGES_CNT: usize = 5;
 const Y_IMAGES_CNT: usize = 3;
@@ -20,8 +23,8 @@ const HEIGHT: u32 = 3508 / 2;
 const CELL_WIDTH: f32 = WIDTH as f32 / X_IMAGES_CNT as f32;
 const CELL_HEIGHT: f32 = HEIGHT as f32 / Y_IMAGES_CNT as f32;
 const IMAGE_FILE_EXTENSIONS: [&str; 19] = [
-    "png", "jpg", "jpeg", "gif", "tif", "tiff", "tga", "dds", "bmp",
-    "ico", "hdr", "exr", "pbm", "pam", "ppm", "pgm", "ff", "farbfeld", "qoi",
+    "png", "jpg", "jpeg", "gif", "tif", "tiff", "tga", "dds", "bmp", "ico", "hdr", "exr", "pbm", "pam", "ppm",
+    "pgm", "ff", "farbfeld", "qoi",
 ];
 
 #[derive(Clone, Copy, Default)]
@@ -47,7 +50,10 @@ struct ImageData {
 
 impl ImageData {
     pub fn update_resized_image(&mut self, new_width: u32, new_height: u32, filter_type: FilterType) {
-        if new_width != self.resized_image.width() || new_height != self.resized_image.height() || filter_type == FilterType::Lanczos3 {
+        if new_width != self.resized_image.width()
+            || new_height != self.resized_image.height()
+            || filter_type == FilterType::Lanczos3
+        {
             println!("Resized using {filter_type:?} filter");
             self.resized_image = resize(&self.image, new_width, new_height, filter_type);
         }
@@ -130,8 +136,8 @@ fn contains(rect: Rect, x: i32, y: i32) -> bool {
 }
 
 fn are_adjacent(cell1: &ImageCell, cell2: &ImageCell) -> bool {
-    (cell1.i1 == cell2.i2 || cell1.i2 == cell2.i1) && cell1.j1 == cell2.j1 ||
-        (cell1.j1 == cell2.j2 || cell1.j2 == cell2.j1) && cell1.i1 == cell2.i1
+    (cell1.i1 == cell2.i2 || cell1.i2 == cell2.i1) && cell1.j1 == cell2.j1
+        || (cell1.j1 == cell2.j2 || cell1.j2 == cell2.j1) && cell1.i1 == cell2.i1
 }
 
 fn merge_cells(state: &mut ProgramState) {
@@ -142,12 +148,14 @@ fn merge_cells(state: &mut ProgramState) {
     let (x, y) = mouse_position();
     let x = (x * HEIGHT as f32 / screen_height()) as i32;
     let y = (y * HEIGHT as f32 / screen_height()) as i32;
-    let Some((mut cell2_i, _)) = state.image_cells
+    let Some((mut cell2_i, _)) = state
+        .image_cells
         .iter()
         .enumerate()
         .filter(|&(_, cell)| contains(get_cell_rect(cell), x, y))
-        .next() else {
-        return
+        .next()
+    else {
+        return;
     };
     if !are_adjacent(&state.image_cells[selected_cell_i], &state.image_cells[cell2_i]) {
         return;
@@ -271,7 +279,8 @@ fn update_main_image(state: &mut ProgramState, filter_type: FilterType) {
             visible_rect.y.max(0) as u32,
             visible_rect.width.max(0) as u32,
             visible_rect.height.max(0) as u32,
-        ).to_image();
+        )
+        .to_image();
         if state.selected_cell_i == Some(cell_i) && filter_type == FilterType::Nearest {
             image_part = image::imageops::brighten(&image_part, 10);
         }
@@ -294,7 +303,8 @@ fn activate_save_menu(state: &mut ProgramState) {
     if let Some(path) = FileDialog::new()
         .set_directory(&state.cli_args.save_path)
         .add_filter("image", &IMAGE_FILE_EXTENSIONS)
-        .save_file() {
+        .save_file()
+    {
         update_main_image(state, FilterType::Lanczos3);
         state.main_image.save(&path).unwrap();
         let postcard_path = path.with_extension("postcard");
@@ -334,19 +344,19 @@ fn activate_image_selection_menu(state: &mut ProgramState) {
 
 fn select_image(state: &mut ProgramState) {
     let (x, y) = mouse_position();
-        let x = (x * HEIGHT as f32 / screen_height()) as i32;
-        let y = (y * HEIGHT as f32 / screen_height()) as i32;
-        for (cell_i, cell) in state.image_cells.iter().enumerate() {
-            let cell_rect = get_cell_rect(cell);
-            if !contains(cell_rect, x, y) {
-                continue;
-            }
-            if state.selected_cell_i == Some(cell_i) {
-                state.selected_cell_i = None;
-            } else {
-                state.selected_cell_i = Some(cell_i);
-            }
+    let x = (x * HEIGHT as f32 / screen_height()) as i32;
+    let y = (y * HEIGHT as f32 / screen_height()) as i32;
+    for (cell_i, cell) in state.image_cells.iter().enumerate() {
+        let cell_rect = get_cell_rect(cell);
+        if !contains(cell_rect, x, y) {
+            continue;
         }
+        if state.selected_cell_i == Some(cell_i) {
+            state.selected_cell_i = None;
+        } else {
+            state.selected_cell_i = Some(cell_i);
+        }
+    }
 }
 
 fn process_action(state: &mut ProgramState) {
@@ -355,7 +365,10 @@ fn process_action(state: &mut ProgramState) {
         activate_save_menu(state);
     } else if is_mouse_button_released(MouseButton::Right) {
         activate_image_selection_menu(state);
-    } else if not_picking_image(state) && !is_key_down(KeyCode::LeftShift) && is_mouse_button_released(MouseButton::Left) {
+    } else if not_picking_image(state)
+        && !is_key_down(KeyCode::LeftShift)
+        && is_mouse_button_released(MouseButton::Left)
+    {
         select_image(state);
     } else if is_image_selected(state) {
         if is_key_down(KeyCode::LeftShift) && is_mouse_button_released(MouseButton::Left) {
@@ -410,10 +423,10 @@ async fn main() {
             }
         }
     }
-    let mut state = ProgramState { 
+    let mut state = ProgramState {
         cli_args: args,
         base_image: main_image.clone(),
-        main_image, 
+        main_image,
         image_cells,
         selected_cell_i: None,
         last_image_picking_time: -100.0,
@@ -424,7 +437,7 @@ async fn main() {
             println!("FPS: {}", get_fps());
             state.last_fps_output_time = get_time();
         }
-        
+
         process_action(&mut state);
         update_main_image(&mut state, FilterType::Nearest);
 
@@ -443,7 +456,13 @@ async fn main() {
                 ..Default::default()
             },
         );
-        draw_rectangle(0.0, 0.0, screen_width(), screen_height() * 0.7 / 30.0, color_u8!(250, 20, 20, 20));
+        draw_rectangle(
+            0.0,
+            0.0,
+            screen_width(),
+            screen_height() * 0.7 / 30.0,
+            color_u8!(250, 20, 20, 20),
+        );
         next_frame().await;
     }
 }
