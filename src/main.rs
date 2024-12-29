@@ -225,13 +225,13 @@ fn try_process_image_transformation(state: &mut ProgramState) -> bool {
         return false;
     };
     if is_key_pressed(KeyCode::Left) {
-        data.offset_coeff_x -= 0.025;
+        data.offset_coeff_x -= 0.01;
     } else if is_key_pressed(KeyCode::Right) {
-        data.offset_coeff_x += 0.025;
+        data.offset_coeff_x += 0.01;
     } else if is_key_pressed(KeyCode::Up) {
-        data.offset_coeff_y -= 0.025;
+        data.offset_coeff_y -= 0.01;
     } else if is_key_pressed(KeyCode::Down) {
-        data.offset_coeff_y += 0.025;
+        data.offset_coeff_y += 0.01;
     } else if is_key_pressed(KeyCode::I) {
         data.scale_coeff *= 1.05_f32.sqrt();
     } else if is_key_pressed(KeyCode::K) {
@@ -316,12 +316,12 @@ fn update_main_image(state: &mut ProgramState, filter_type: FilterType) {
     }
 }
 
-fn not_picking_image(state: &mut ProgramState) -> bool {
-    get_time() - state.last_image_picking_time > get_frame_time() as f64 + 0.2
+fn is_menu_closed(state: &mut ProgramState) -> bool {
+    get_time() - state.menu_closing_time > get_frame_time() as f64 + 0.2
 }
 
 fn is_image_selected(state: &mut ProgramState) -> bool {
-    state.selected_cell_i.is_some() && not_picking_image(state)
+    state.selected_cell_i.is_some() && is_menu_closed(state)
 }
 
 fn activate_save_menu(state: &mut ProgramState) {
@@ -336,6 +336,7 @@ fn activate_save_menu(state: &mut ProgramState) {
         let serialized = postcard::to_allocvec(&state.image_cells).unwrap();
         File::create(postcard_path).unwrap().write_all(&serialized).unwrap();
     }
+    state.menu_closing_time = get_time();
 }
 
 fn activate_image_selection_menu(state: &mut ProgramState) {
@@ -363,7 +364,7 @@ fn activate_image_selection_menu(state: &mut ProgramState) {
                 rotations_90: 0,
             });
         }
-        state.last_image_picking_time = get_time();
+        state.menu_closing_time = get_time();
     }
 }
 
@@ -390,7 +391,7 @@ fn process_action(state: &mut ProgramState) {
         activate_save_menu(state);
     } else if is_mouse_button_released(MouseButton::Right) {
         activate_image_selection_menu(state);
-    } else if not_picking_image(state)
+    } else if is_menu_closed(state)
         && !is_key_down(KeyCode::LeftShift)
         && !is_key_down(KeyCode::LeftControl)
         && is_mouse_button_released(MouseButton::Left)
@@ -427,7 +428,7 @@ struct ProgramState {
     image_cells: Vec<ImageCell>,
     base_image: RgbaImage,
     selected_cell_i: Option<usize>,
-    last_image_picking_time: f64,
+    menu_closing_time: f64,
     last_fps_output_time: f64,
 }
 
@@ -457,7 +458,7 @@ async fn main() {
         main_image,
         image_cells,
         selected_cell_i: None,
-        last_image_picking_time: -100.0,
+        menu_closing_time: -100.0,
         last_fps_output_time: get_time(),
     };
     loop {
