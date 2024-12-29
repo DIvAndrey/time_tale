@@ -18,13 +18,13 @@ use std::mem::swap;
 
 const X_IMAGES_CNT: usize = 5;
 const Y_IMAGES_CNT: usize = 3;
-const WIDTH: u32 = 4961 / 2;
-const HEIGHT: u32 = 3508 / 2;
+const WIDTH: u32 = 4961 / 1;
+const HEIGHT: u32 = 3508 / 1;
 const CELL_WIDTH: f32 = WIDTH as f32 / X_IMAGES_CNT as f32;
 const CELL_HEIGHT: f32 = HEIGHT as f32 / Y_IMAGES_CNT as f32;
-const IMAGE_FILE_EXTENSIONS: [&str; 19] = [
+const IMAGE_FILE_EXTENSIONS: [&str; 20] = [
     "png", "jpg", "jpeg", "gif", "tif", "tiff", "tga", "dds", "bmp", "ico", "hdr", "exr", "pbm", "pam", "ppm",
-    "pgm", "ff", "farbfeld", "qoi",
+    "pgm", "ff", "farbfeld", "qoi", "webp",
 ];
 
 #[derive(Clone, Copy, Default)]
@@ -225,20 +225,31 @@ fn try_process_image_transformation(state: &mut ProgramState) -> bool {
         return false;
     };
     if is_key_pressed(KeyCode::Left) {
-        data.offset_coeff_x -= 0.01;
+        data.offset_coeff_x -= 0.05;
     } else if is_key_pressed(KeyCode::Right) {
-        data.offset_coeff_x += 0.01;
+        data.offset_coeff_x += 0.05;
     } else if is_key_pressed(KeyCode::Up) {
-        data.offset_coeff_y -= 0.01;
+        data.offset_coeff_y -= 0.05;
     } else if is_key_pressed(KeyCode::Down) {
+        data.offset_coeff_y += 0.05;
+    } else if is_key_pressed(KeyCode::F) {
+        data.offset_coeff_x -= 0.01;
+    } else if is_key_pressed(KeyCode::H) {
+        data.offset_coeff_x += 0.01;
+    } else if is_key_pressed(KeyCode::T) {
+        data.offset_coeff_y -= 0.01;
+    } else if is_key_pressed(KeyCode::G) {
         data.offset_coeff_y += 0.01;
     } else if is_key_pressed(KeyCode::I) {
-        data.scale_coeff *= 1.05_f32.sqrt();
+        data.scale_coeff *= 1.1_f32.sqrt();
     } else if is_key_pressed(KeyCode::K) {
+        data.scale_coeff /= 1.1_f32.sqrt();
+        data.scale_coeff = data.scale_coeff.max(0.1);
+    } else if is_key_pressed(KeyCode::U) {
+        data.scale_coeff *= 1.05_f32.sqrt();
+    } else if is_key_pressed(KeyCode::J) {
         data.scale_coeff /= 1.05_f32.sqrt();
-        if data.scale_coeff.abs() < 0.1 {
-            data.scale_coeff = 0.1_f32.copysign(data.scale_coeff);
-        }
+        data.scale_coeff = data.scale_coeff.max(0.1);
     } else if is_key_pressed(KeyCode::R) {
         data.rotations_90 = (data.rotations_90 + 1) % 4;
         data.image = rotate90(&data.image);
@@ -306,7 +317,7 @@ fn update_main_image(state: &mut ProgramState, filter_type: FilterType) {
             visible_rect.height.max(0) as u32,
         )
         .to_image();
-        if state.selected_cell_i == Some(cell_i) && filter_type == FilterType::Nearest {
+        if state.selected_cell_i == Some(cell_i) && filter_type != FilterType::Lanczos3 {
             image_part = image::imageops::brighten(&image_part, 10);
         }
         let x1 = image_rect.x.max(cell_rect.x);
@@ -489,8 +500,8 @@ async fn main() {
             0.0,
             0.0,
             screen_width(),
-            screen_height() * 0.7 / 30.0,
-            color_u8!(250, 20, 20, 20),
+            screen_height() * 0.8 / 30.0,
+            color_u8!(250, 20, 20, 35),
         );
         next_frame().await;
     }
