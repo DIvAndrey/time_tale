@@ -18,8 +18,8 @@ use std::mem::swap;
 
 const X_IMAGES_CNT: usize = 5;
 const Y_IMAGES_CNT: usize = 3;
-const WIDTH: u32 = 4961 / 1;
-const HEIGHT: u32 = 3508 / 1;
+const WIDTH: u32 = 4961 / 2;
+const HEIGHT: u32 = 3508 / 2;
 const CELL_WIDTH: f32 = WIDTH as f32 / X_IMAGES_CNT as f32;
 const CELL_HEIGHT: f32 = HEIGHT as f32 / Y_IMAGES_CNT as f32;
 const IMAGE_FILE_EXTENSIONS: [&str; 20] = [
@@ -297,7 +297,11 @@ fn load_image_cells(args: &CliArgs) -> Vec<ImageCell> {
 }
 
 fn update_main_image(state: &mut ProgramState, filter_type: FilterType) {
-    state.main_image = state.base_image.clone();
+    if filter_type == FilterType::Lanczos3 {
+        state.main_image = state.filled_white_image.clone();
+    } else {
+        state.main_image = state.chess_pattern_image.clone();
+    }
     for (cell_i, cell) in state.image_cells.iter_mut().enumerate() {
         let cell_rect = get_cell_rect(cell);
         let image_rect = get_image_rect(cell);
@@ -437,7 +441,8 @@ struct ProgramState {
     cli_args: CliArgs,
     main_image: RgbaImage,
     image_cells: Vec<ImageCell>,
-    base_image: RgbaImage,
+    chess_pattern_image: RgbaImage,
+    filled_white_image: RgbaImage,
     selected_cell_i: Option<usize>,
     menu_closing_time: f64,
     last_fps_output_time: f64,
@@ -452,7 +457,7 @@ async fn main() {
     for i in 0..X_IMAGES_CNT {
         for j in 0..Y_IMAGES_CNT {
             let color = if (i + j) % 2 == 0 {
-                Rgba([200, 200, 200, 200])
+                Rgba([200, 200, 200, 255])
             } else {
                 Rgba([255, 255, 255, 255])
             };
@@ -465,7 +470,8 @@ async fn main() {
     }
     let mut state = ProgramState {
         cli_args: args,
-        base_image: main_image.clone(),
+        chess_pattern_image: main_image.clone(),
+        filled_white_image: RgbaImage::from_pixel(WIDTH, HEIGHT, Rgba([255; 4])),
         main_image,
         image_cells,
         selected_cell_i: None,
@@ -479,7 +485,7 @@ async fn main() {
         }
 
         process_action(&mut state);
-        update_main_image(&mut state, FilterType::Nearest);
+        update_main_image(&mut state, FilterType::Triangle);
 
         let texture = Texture2D::from_rgba8(
             state.main_image.width() as u16,
